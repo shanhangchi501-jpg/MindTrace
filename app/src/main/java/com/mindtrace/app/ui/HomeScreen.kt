@@ -55,7 +55,9 @@ import com.mindtrace.app.data.DoseSlot
 import com.mindtrace.app.data.DoseStatus
 import com.mindtrace.app.data.ScaleCatalog
 import com.mindtrace.app.data.ScaleAssessmentEntity
+import com.mindtrace.app.data.coversDate
 import com.mindtrace.app.data.displayLabel
+import com.mindtrace.app.data.hasAnyContent
 import com.mindtrace.app.ui.components.AppMark
 import com.mindtrace.app.ui.components.ChartPoint
 import com.mindtrace.app.ui.components.MiniLineChart
@@ -91,7 +93,7 @@ fun HomeScreen(
     val today = DateUtils.todayIso()
     val todayCheckIn = checkIns.firstOrNull { it.date == today }
     val symptomNames = remember(symptoms) { symptoms.associate { it.id to it.name } }
-    val asNeededMeds = medications.filter { it.asNeeded }
+    val asNeededMeds = medications.filter { it.asNeeded && it.coversDate(today) }
 
     var doses by remember { mutableStateOf(emptyList<DoseSlot>()) }
     LaunchedEffect(medications, todayLogs, today) {
@@ -219,7 +221,8 @@ fun HomeScreen(
                                         .maxByOrNull { it.takenAt ?: 0 }
                                         ?.let { viewModel.deleteMedicationLog(it.id) }
                                 },
-                                compact = true
+                                compact = true,
+                                showToast = false
                             )
                         }
                     }
@@ -395,10 +398,8 @@ private fun TodayCard(
     symptomNames: Map<String, String>,
     onOpen: () -> Unit
 ) {
-    val hasContent = checkIn != null && (
-        checkIn.mood != null || checkIn.anxiety != null || checkIn.sleepHours != null ||
-            checkIn.symptoms.isNotBlank() || checkIn.notes.isNotBlank()
-        )
+    // 只要这一天的记录里有任何一项内容就算「已记录」，不能只看情绪/睡眠这几项。
+    val hasContent = checkIn?.hasAnyContent() == true
     if (!hasContent) {
         SoftCard(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),

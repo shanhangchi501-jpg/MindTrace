@@ -80,6 +80,24 @@ data class MedicationEntity(
 fun MedicationEntity.displayName(): String =
     MedicationPresets.localizedName(name, AppLocale.current.isEnglish).trim()
 
+/**
+ * 这条药物在 [date] 这一天的用药范围内吗（起止日期都包含当天）。
+ * 定时与按需用药共用同一个判断，避免两处列表对「停药 / 到期」的判断不一致。
+ */
+fun MedicationEntity.coversDate(date: String): Boolean =
+    startDate <= date && (endDate == null || endDate >= date)
+
+/**
+ * 这一天是否真的写了内容。只要用户填写了任何一项就算有记录，
+ * 否则只填了「精力」「诱因」之类的打卡会被当成没记录（首页与复诊报告都用它）。
+ */
+fun CheckInEntity.hasAnyContent(): Boolean =
+    mood != null || anxiety != null || irritability != null || energy != null ||
+        sleepHours != null || sleepQuality != null || appetite != null || concentration != null ||
+        symptoms.isNotBlank() || symptomSeverity.isNotBlank() || triggers.isNotBlank() ||
+        suicidalIdeation != null || medicationNote.isNotBlank() || sideEffects.isNotBlank() ||
+        notes.isNotBlank()
+
 fun MedicationEntity.displayLabel(): String {
     // 预设药物按当前界面语言显示通用名，切换语言时不留另一种语言的残留。
     val localized = MedicationPresets.localizedName(name, AppLocale.current.isEnglish)

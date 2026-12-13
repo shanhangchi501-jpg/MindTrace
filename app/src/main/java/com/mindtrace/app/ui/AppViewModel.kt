@@ -91,6 +91,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         container.medicationRepository.observeLogsForDate(date)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * 近 30 天的服药记录。药物页的依从率依赖它重新计算，
+     * 这样补记 / 撤销过去某一天的剂量之后圆环会立刻更新。
+     */
+    val recentMedicationLogs = run {
+        val (start, end) = DateUtils.rangeForDays(30)
+        container.medicationRepository.observeLogs(start, end)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val insightsDays = MutableStateFlow(settingsStore.defaultReportDays)
     val insightsCheckIns = insightsDays.flatMapLatest { days ->
         val (start, end) = DateUtils.rangeForDays(days)
@@ -120,6 +129,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshSettings() {
         _settings.value = settingsStore.snapshot()
+    }
+
+    /** 用户真的打开了界面时累加一次（后台的提醒广播不算「打开」）。 */
+    fun markAppOpened() {
+        settingsStore.appLaunchCount = settingsStore.appLaunchCount + 1
+        refreshSettings()
     }
 
     fun lockNow() {
@@ -272,6 +287,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBackfillDate(date: String) {
         backfillDate.value = date
+    }
+
+    private var backfillDefaultApplied = false
+
+    /**
+     * 第一次打开「补记」时默认停在昨天。用户自己选了今天也应该被尊重，
+     * 所以只在这个进程里应用一次，而不是每次进入页面都判断一次。
+     */
+    fun applyBackfillDefaultDate() {
+        if (backfillDefaultApplied) return
+        backfillDefaultApplied = true
+        if (backfillDate.value == DateUtils.todayIso()) {
+            backfillDate.value = DateUtils.iso(DateUtils.daysAgo(1))
+        }
     }
 
     /** 补记 / 修正历史服药数据：直接修改该日期的记录，不新增数据段、不做补记标记。 */

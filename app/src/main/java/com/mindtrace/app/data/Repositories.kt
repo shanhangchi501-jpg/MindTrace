@@ -268,7 +268,7 @@ class MedicationRepository(
         val today = DateUtils.today()
         val logKey = logs.associateBy { it.medicationId to it.time }
         return medications
-            .filter { it.active && it.startDate <= date && (it.endDate == null || it.endDate >= date) }
+            .filter { it.active && it.coversDate(date) }
             .filter { !it.asNeeded }
             .flatMap { med ->
                 med.times.split(',').filter { it.isNotBlank() }.map { time ->
@@ -301,7 +301,7 @@ class MedicationRepository(
             val date = DateUtils.iso(day)
             val isToday = day == today
             if (day.isBefore(today) || isToday) {
-                meds.filter { it.startDate <= date && (it.endDate == null || it.endDate >= date) }
+                meds.filter { it.coversDate(date) }
                     .filter { !it.asNeeded }
                     .forEach { med ->
                         med.times.split(',').filter { it.isNotBlank() }.forEach { time ->

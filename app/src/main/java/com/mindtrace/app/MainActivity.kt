@@ -33,6 +33,11 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // 只有真正的新一次启动才计入「打开次数」：旋转屏幕（savedInstanceState != null）
+        // 与后台提醒拉起进程都不算。
+        if (savedInstanceState == null) {
+            viewModel.markAppOpened()
+        }
         notificationDestination = intent.getStringExtra(EXTRA_DESTINATION)
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()

@@ -71,11 +71,13 @@ fun InsightsScreen(
 ) {
     val days by viewModel.insightsDays.collectAsStateWithLifecycle()
     val checkIns by viewModel.insightsCheckIns.collectAsStateWithLifecycle()
+    val logs by viewModel.insightsLogs.collectAsStateWithLifecycle()
     val english = LocalAppLanguage.current.isEnglish
     val symptoms by viewModel.symptoms.collectAsStateWithLifecycle()
     val scales by viewModel.scales.collectAsStateWithLifecycle()
     var adherence by remember { mutableStateOf(AdherenceSummary()) }
-    LaunchedEffect(days) { adherence = viewModel.adherenceFor(days) }
+    // 跟着服药记录一起更新，打卡 / 补记之后依从率不会停留在打开页面时的旧值。
+    LaunchedEffect(days, logs) { adherence = viewModel.adherenceFor(days) }
 
     val dates = remember(days) { DateUtils.lastNDates(days) }
     val byDate = remember(checkIns) { checkIns.associateBy { it.date } }
@@ -91,6 +93,9 @@ fun InsightsScreen(
         val iso = DateUtils.iso(date)
         ChartPoint(DateUtils.displayShort(iso), byDate[iso]?.sleepHours)
     }
+    // 睡眠输入范围是 0–24 小时。有超过 12 小时的数据时把纵轴放大到 24，
+    // 否则 13 小时和 22 小时都会被画在同一条 12 小时网格线上。
+    val sleepAxisMax = if (sleepPoints.any { (it.value ?: 0f) > 12f }) 24f else 12f
     val symptomNames = remember(symptoms) { symptoms.associate { it.id to it.name } }
     val topSymptoms = remember(checkIns, symptomNames) {
         checkIns.symptomFrequency()
@@ -262,7 +267,7 @@ fun InsightsScreen(
                         points = sleepPoints,
                         color = MaterialTheme.colorScheme.tertiary,
                         minValue = 0f,
-                        maxValue = 12f
+                        maxValue = sleepAxisMax
                     )
                 }
             }
