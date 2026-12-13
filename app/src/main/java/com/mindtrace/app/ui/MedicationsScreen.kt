@@ -58,9 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mindtrace.app.data.AdherenceSummary
 import com.mindtrace.app.data.DateUtils
-import com.mindtrace.app.data.DoseSlot
 import com.mindtrace.app.data.DoseStatus
 import com.mindtrace.app.data.MedicationEntity
 import com.mindtrace.app.data.MedicationLogEntity
@@ -87,19 +85,15 @@ fun MedicationsScreen(
 ) {
     val medications by viewModel.allMedications.collectAsStateWithLifecycle()
     val todayLogs by viewModel.todayLogs.collectAsStateWithLifecycle()
-    val recentLogs by viewModel.recentMedicationLogs.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     // 与首页同一个「今天」来源，跨过午夜后不会仍按昨天计算。
     val today by viewModel.today.collectAsStateWithLifecycle()
     val english = LocalAppLanguage.current.isEnglish
 
-    var doses by remember { mutableStateOf(emptyList<DoseSlot>()) }
-    var adherence by remember { mutableStateOf(AdherenceSummary()) }
-    // recentLogs 覆盖近 30 天：补记过去某一天之后，依从率也会重新计算。
-    LaunchedEffect(medications, todayLogs, recentLogs, today) {
-        doses = viewModel.dosesFor(today)
-        adherence = viewModel.adherenceFor(30)
-    }
+    // 今天的用药与近 30 天统计都由 ViewModel 从观察到的数据推导，
+    // 记录 / 撤销 / 补记 / 改药之后会自动刷新，不依赖某个刷新键。
+    val doses by viewModel.todayDoses.collectAsStateWithLifecycle()
+    val adherence by viewModel.adherence30.collectAsStateWithLifecycle()
 
     val active = medications.filter { it.active }
     val orderIds = remember(settings.medicationOrder) {

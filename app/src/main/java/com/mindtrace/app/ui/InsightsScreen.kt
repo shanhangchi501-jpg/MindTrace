@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mindtrace.app.data.AdherenceSummary
 import com.mindtrace.app.data.CheckInEntity
 import com.mindtrace.app.data.DateUtils
 import com.mindtrace.app.data.ScaleCatalog
@@ -71,13 +70,11 @@ fun InsightsScreen(
 ) {
     val days by viewModel.insightsDays.collectAsStateWithLifecycle()
     val checkIns by viewModel.insightsCheckIns.collectAsStateWithLifecycle()
-    val logs by viewModel.insightsLogs.collectAsStateWithLifecycle()
     val english = LocalAppLanguage.current.isEnglish
     val symptoms by viewModel.symptoms.collectAsStateWithLifecycle()
     val scales by viewModel.scales.collectAsStateWithLifecycle()
-    var adherence by remember { mutableStateOf(AdherenceSummary()) }
-    // 跟着服药记录一起更新，打卡 / 补记之后依从率不会停留在打开页面时的旧值。
-    LaunchedEffect(days, logs) { adherence = viewModel.adherenceFor(days) }
+    // 依从率直接由观察到的日志推导，记录 / 补记之后自动更新。
+    val adherence by viewModel.insightsAdherence.collectAsStateWithLifecycle()
 
     val dates = remember(days) { DateUtils.lastNDates(days) }
     val byDate = remember(checkIns) { checkIns.associateBy { it.date } }

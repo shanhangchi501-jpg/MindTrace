@@ -35,7 +35,6 @@ import com.mindtrace.app.ui.i18n.Text
 import com.mindtrace.app.ui.i18n.translate
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,10 +95,8 @@ fun HomeScreen(
     val symptomNames = remember(symptoms) { symptoms.associate { it.id to it.name } }
     val asNeededMeds = medications.filter { it.asNeeded && it.coversDate(today) }
 
-    var doses by remember { mutableStateOf(emptyList<DoseSlot>()) }
-    LaunchedEffect(medications, todayLogs, today) {
-        doses = viewModel.dosesFor(today)
-    }
+    // 今天的用药由 ViewModel 从观察到的数据推导，打卡后自动刷新。
+    val doses by viewModel.todayDoses.collectAsStateWithLifecycle()
 
     val lastScales = remember(scales) {
         ScaleCatalog.all.mapNotNull { def ->

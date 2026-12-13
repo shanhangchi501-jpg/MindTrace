@@ -24,6 +24,8 @@ import com.mindtrace.app.data.ScaleAssessmentEntity
 import com.mindtrace.app.data.ScaleCatalog
 import com.mindtrace.app.data.SymptomEntity
 import com.mindtrace.app.data.UiSettings
+import com.mindtrace.app.data.adherenceBetween
+import com.mindtrace.app.data.dosesOn
 import com.mindtrace.app.report.ReportBuilder
 import com.mindtrace.app.report.ReportData
 import com.mindtrace.app.report.ReportOptions
@@ -130,6 +132,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val (start, end) = DateUtils.rangeForDays(days)
         container.medicationRepository.observeLogs(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 今天的定时用药：由「今天 + 在服药物 + 今天日志」推导，任何写入都会自动刷新。 */
+    val todayDoses: StateFlow<List<DoseSlot>> =
+        combine(today, medications, todayLogs) { date, meds, logs ->
+            dosesOn(date, meds, logs)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * 药物页的「近 30 天按时服药」统计。
+     * 直接用观察到的药物与日志推导，不再「算一次 + 手动刷新」，
+     * 记录 / 撤销 / 补记 / 改药之后都会自己变。
+     */
+    val adherence30: StateFlow<AdherenceSummary> =
+        combine(today, medications, recentMedicationLogs) { date, meds, logs ->
+            val end = DateUtils.parse(date) ?: DateUtils.today()
+            val (start, endIso) = DateUtils.rangeForDays(30, end)
+            adherenceBetween(start, endIso, meds, logs)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AdherenceSummary())
+
+    /** 趋势页的依从率：跟随所选区间与日志变化。 */
+    val insightsAdherence: StateFlow<AdherenceSummary> =
+        combine(insightsDays, medications, insightsLogs) { days, meds, logs ->
+            val (start, end) = DateUtils.rangeForDays(days)
+            adherenceBetween(start, end, meds, logs)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AdherenceSummary())
 
     var locked by mutableStateOf(
         settingsStore.onboardingComplete &&
@@ -365,15 +392,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 补记页需要任意一天的槽位（不在界面里常驻观察），这里按需查询一次。 */
     suspend fun dosesFor(date: String): List<DoseSlot> {
         val meds = container.medicationRepository.getActive()
         val logs = container.medicationRepository.getAllLogs().filter { it.date == date }
-        return container.medicationRepository.dosesFor(date, meds, logs)
-    }
-
-    suspend fun adherenceFor(days: Int): AdherenceSummary {
-        val (start, end) = DateUtils.rangeForDays(days)
-        return container.medicationRepository.adherence(start, end)
+        return dosesOn(date, meds, logs)
     }
 
     suspend fun submitScale(type: String, answers: List<Int>): ScaleAssessmentEntity {
