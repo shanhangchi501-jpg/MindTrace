@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,18 +72,19 @@ fun MedicationEditScreen(
     val existing = remember(medications, medicationId) {
         medications.firstOrNull { it.id == medicationId }
     }
-    var initialized by remember(medicationId) { mutableStateOf(false) }
+    // 草稿用 rememberSaveable 保存，离开页面再回来、旋转屏幕或进程被回收都不会丢失。
+    var initialized by rememberSaveable(medicationId) { mutableStateOf(false) }
 
-    var name by remember(medicationId) { mutableStateOf("") }
-    var dosage by remember(medicationId) { mutableStateOf("") }
-    var unit by remember(medicationId) { mutableStateOf("mg") }
-    var times by remember(medicationId) { mutableStateOf(listOf("08:00")) }
-    var asNeeded by remember(medicationId) { mutableStateOf(false) }
-    var startDate by remember(medicationId) { mutableStateOf(DateUtils.todayIso()) }
-    var hasEndDate by remember(medicationId) { mutableStateOf(false) }
-    var endDate by remember(medicationId) { mutableStateOf(DateUtils.todayIso()) }
-    var active by remember(medicationId) { mutableStateOf(true) }
-    var notes by remember(medicationId) { mutableStateOf("") }
+    var name by rememberSaveable(medicationId) { mutableStateOf("") }
+    var dosage by rememberSaveable(medicationId) { mutableStateOf("") }
+    var unit by rememberSaveable(medicationId) { mutableStateOf("mg") }
+    var times by rememberSaveable(medicationId) { mutableStateOf(listOf("08:00")) }
+    var asNeeded by rememberSaveable(medicationId) { mutableStateOf(false) }
+    var startDate by rememberSaveable(medicationId) { mutableStateOf(DateUtils.todayIso()) }
+    var hasEndDate by rememberSaveable(medicationId) { mutableStateOf(false) }
+    var endDate by rememberSaveable(medicationId) { mutableStateOf(DateUtils.todayIso()) }
+    var active by rememberSaveable(medicationId) { mutableStateOf(true) }
+    var notes by rememberSaveable(medicationId) { mutableStateOf("") }
     var showDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(existing) {

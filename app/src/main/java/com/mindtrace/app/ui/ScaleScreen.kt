@@ -35,6 +35,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +52,36 @@ import com.mindtrace.app.ui.components.SoftCard
 import com.mindtrace.app.ui.components.WarmBackground
 import com.mindtrace.app.ui.i18n.LocalAppLanguage
 import kotlinx.coroutines.launch
+
+/**
+ * 量表结果是 Room 实体，不能直接放进 Bundle；这里拆成基本类型保存，
+ * 让「测评结果」页在离开页面、旋转屏幕或进程被回收后仍能恢复。
+ */
+internal fun scaleResultToSaved(result: ScaleAssessmentEntity?): List<Any> =
+    if (result == null) {
+        emptyList()
+    } else {
+        listOf(result.id, result.type, result.answers, result.score, result.severity, result.createdAt)
+    }
+
+internal fun savedToScaleResult(values: List<Any>): ScaleAssessmentEntity? =
+    if (values.size < 6) {
+        null
+    } else {
+        ScaleAssessmentEntity(
+            id = values[0] as Long,
+            type = values[1] as String,
+            answers = values[2] as String,
+            score = values[3] as Int,
+            severity = values[4] as String,
+            createdAt = values[5] as Long
+        )
+    }
+
+internal val scaleResultSaver: Saver<ScaleAssessmentEntity?, Any> = listSaver(
+    save = { scaleResultToSaved(it) },
+    restore = { savedToScaleResult(it) }
+)
 
 @Composable
 fun ScaleScreen(
@@ -70,9 +103,13 @@ fun ScaleScreen(
 
     val scope = rememberCoroutineScope()
     val english = LocalAppLanguage.current.isEnglish
-    var index by remember(type) { mutableIntStateOf(0) }
-    var answers by remember(type) { mutableStateOf(List(def.questions.size) { -1 }) }
-    var result by remember(type) { mutableStateOf<ScaleAssessmentEntity?>(null) }
+    // 作答进度与结果页都保存下来：中途打开紧急支持再回来、旋转屏幕或进程被回收时不会丢答案，
+    // 也不会在恢复后重复提交同一份量表。
+    var index by rememberSaveable(type) { mutableIntStateOf(0) }
+    var answers by rememberSaveable(type) { mutableStateOf(List(def.questions.size) { -1 }) }
+    var result by rememberSaveable(type, stateSaver = scaleResultSaver) {
+        mutableStateOf<ScaleAssessmentEntity?>(null)
+    }
     var submitting by remember(type) { mutableStateOf(false) }
 
     val currentAnswer = answers.getOrElse(index) { -1 }

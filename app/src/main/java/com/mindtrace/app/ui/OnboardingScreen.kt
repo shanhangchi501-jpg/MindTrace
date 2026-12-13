@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -85,19 +86,21 @@ fun OnboardingScreen(viewModel: AppViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val english = AppLocale.fromCode(settings.language).isEnglish
 
-    var disclaimerAccepted by remember { mutableStateOf(false) }
-    var selectedConditions by remember { mutableStateOf(emptyList<String>()) }
-    var selectedSymptoms by remember {
+    // 引导流程的选择用 rememberSaveable 保存：旋转屏幕或进程被回收后不用从头再填一遍。
+    // 注意：PIN 属于敏感信息，故意只用 remember，不写进 SavedState。
+    var disclaimerAccepted by rememberSaveable { mutableStateOf(false) }
+    var selectedConditions by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var selectedSymptoms by rememberSaveable {
         mutableStateOf(SymptomCatalog.suggestedFor(listOf("unsure")))
     }
-    var reminderEnabled by remember { mutableStateOf(true) }
-    var reminderHour by remember { mutableStateOf(20) }
-    var reminderMinute by remember { mutableStateOf(30) }
-    var medicationReminderEnabled by remember { mutableStateOf(true) }
-    var lockEnabled by remember { mutableStateOf(false) }
+    var reminderEnabled by rememberSaveable { mutableStateOf(true) }
+    var reminderHour by rememberSaveable { mutableStateOf(20) }
+    var reminderMinute by rememberSaveable { mutableStateOf(30) }
+    var medicationReminderEnabled by rememberSaveable { mutableStateOf(true) }
+    var lockEnabled by rememberSaveable { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var pinConfirm by remember { mutableStateOf("") }
-    var biometricEnabled by remember { mutableStateOf(false) }
+    var biometricEnabled by rememberSaveable { mutableStateOf(false) }
     var exactAlarmsAllowed by remember { mutableStateOf(ReminderScheduler.exactAlarmsGranted(context)) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {

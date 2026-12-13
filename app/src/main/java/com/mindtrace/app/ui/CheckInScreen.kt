@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,22 +96,24 @@ fun CheckInScreen(
         }
     }
 
-    var initialized by remember(date) { mutableStateOf(false) }
-    var mood by remember(date) { mutableStateOf<Int?>(null) }
-    var anxiety by remember(date) { mutableStateOf<Int?>(null) }
-    var irritability by remember(date) { mutableStateOf<Int?>(null) }
-    var energy by remember(date) { mutableStateOf<Int?>(null) }
-    var sleepHours by remember(date) { mutableStateOf<Float?>(null) }
-    var sleepQuality by remember(date) { mutableStateOf<Int?>(null) }
-    var appetite by remember(date) { mutableStateOf<Int?>(null) }
-    var concentration by remember(date) { mutableStateOf<Int?>(null) }
-    var selectedSymptoms by remember(date) { mutableStateOf<Set<String>>(emptySet()) }
-    var symptomSeverity by remember(date) { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var selectedTriggers by remember(date) { mutableStateOf<Set<String>>(emptySet()) }
-    var ideation by remember(date) { mutableStateOf<Int?>(null) }
-    var medicationNote by remember(date) { mutableStateOf("") }
-    var sideEffects by remember(date) { mutableStateOf("") }
-    var notes by remember(date) { mutableStateOf("") }
+    // 草稿用 rememberSaveable 保存：从安全计划 / 紧急支持 / 药物页返回时页面会重新组合，
+    // 普通的 remember 会丢掉已经填写的状态，只剩数据库里已保存的值（或全空）。
+    var initialized by rememberSaveable(date) { mutableStateOf(false) }
+    var mood by rememberSaveable(date) { mutableStateOf<Int?>(null) }
+    var anxiety by rememberSaveable(date) { mutableStateOf<Int?>(null) }
+    var irritability by rememberSaveable(date) { mutableStateOf<Int?>(null) }
+    var energy by rememberSaveable(date) { mutableStateOf<Int?>(null) }
+    var sleepHours by rememberSaveable(date) { mutableStateOf<Float?>(null) }
+    var sleepQuality by rememberSaveable(date) { mutableStateOf<Int?>(null) }
+    var appetite by rememberSaveable(date) { mutableStateOf<Int?>(null) }
+    var concentration by rememberSaveable(date) { mutableStateOf<Int?>(null) }
+    var selectedSymptoms by rememberSaveable(date) { mutableStateOf<Set<String>>(emptySet()) }
+    var symptomSeverity by rememberSaveable(date) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var selectedTriggers by rememberSaveable(date) { mutableStateOf<Set<String>>(emptySet()) }
+    var ideation by rememberSaveable(date) { mutableStateOf<Int?>(null) }
+    var medicationNote by rememberSaveable(date) { mutableStateOf("") }
+    var sideEffects by rememberSaveable(date) { mutableStateOf("") }
+    var notes by rememberSaveable(date) { mutableStateOf("") }
 
     LaunchedEffect(existing) {
         if (!initialized && existing != null) {

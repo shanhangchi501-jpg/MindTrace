@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,12 +71,14 @@ fun SafetyScreen(
     val plan by viewModel.safetyPlan.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
 
-    var initialized by remember { mutableStateOf(false) }
-    var warningSigns by remember { mutableStateOf("") }
-    var copingStrategies by remember { mutableStateOf("") }
-    var reasonsToLive by remember { mutableStateOf("") }
-    var environmentSteps by remember { mutableStateOf("") }
-    var professionalNote by remember { mutableStateOf("") }
+    // 草稿用 rememberSaveable 保存：从「紧急支持」等页面返回、旋转屏幕或进程被回收后，
+    // 已经写下的安全计划内容都还在。
+    var initialized by rememberSaveable { mutableStateOf(false) }
+    var warningSigns by rememberSaveable { mutableStateOf("") }
+    var copingStrategies by rememberSaveable { mutableStateOf("") }
+    var reasonsToLive by rememberSaveable { mutableStateOf("") }
+    var environmentSteps by rememberSaveable { mutableStateOf("") }
+    var professionalNote by rememberSaveable { mutableStateOf("") }
 
     var showContactDialog by remember { mutableStateOf(false) }
     var editingContact by remember { mutableStateOf<CrisisContactEntity?>(null) }
