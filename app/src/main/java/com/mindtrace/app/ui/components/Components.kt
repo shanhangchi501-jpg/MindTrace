@@ -678,7 +678,16 @@ fun DateField(
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
-            Text(DateUtils.displayFullDate(isoDate), style = MaterialTheme.typography.bodyLarge)
+            // 允许「未选择」：可选的日期字段如果永远显示今天，会让用户以为已经填了值。
+            Text(
+                if (isoDate.isBlank()) "未填写" else DateUtils.displayFullDate(isoDate),
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (isoDate.isBlank()) {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+            )
         }
     }
     if (showPicker) {

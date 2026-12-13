@@ -105,7 +105,7 @@ fun AboutScreen(
                 SectionTitle("量表与来源")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "心迹内置 24 个自评/筛查量表，包括 PHQ-9、GAD-7、PCL-5、WHO-5 等。部分量表可免费用于临床与研究；部分量表受版权保护，电子版再分发前请确认授权。具体来源见 NOTICE.md。所有量表仅用于筛查和追踪，不是诊断。",
+                    "心迹内置 48 个自评/筛查量表，包括 PHQ-9、GAD-7、PCL-5、WHO-5 等。部分量表可免费用于临床与研究；部分量表受版权保护，电子版再分发前请确认授权。具体来源见 NOTICE.md。所有量表仅用于筛查和追踪，不是诊断。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

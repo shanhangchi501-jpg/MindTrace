@@ -72,6 +72,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // 从后台回到前台时可能已经跨过午夜，这里把「今天」刷新成新的日期。
+        viewModel.refreshToday()
         viewModel.onAppForegrounded()
     }
 

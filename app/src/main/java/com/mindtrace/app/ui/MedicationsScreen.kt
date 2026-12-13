@@ -89,7 +89,8 @@ fun MedicationsScreen(
     val todayLogs by viewModel.todayLogs.collectAsStateWithLifecycle()
     val recentLogs by viewModel.recentMedicationLogs.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val today = DateUtils.todayIso()
+    // 与首页同一个「今天」来源，跨过午夜后不会仍按昨天计算。
+    val today by viewModel.today.collectAsStateWithLifecycle()
     val english = LocalAppLanguage.current.isEnglish
 
     var doses by remember { mutableStateOf(emptyList<DoseSlot>()) }

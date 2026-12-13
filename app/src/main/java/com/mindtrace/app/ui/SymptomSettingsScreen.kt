@@ -41,6 +41,8 @@ import com.mindtrace.app.ui.components.InfoBanner
 import com.mindtrace.app.ui.components.ScreenHeader
 import com.mindtrace.app.ui.components.SectionTitle
 import com.mindtrace.app.ui.components.SoftCard
+import com.mindtrace.app.ui.i18n.LocalAppLanguage
+import com.mindtrace.app.ui.i18n.translate
 
 @Composable
 fun SymptomSettingsScreen(
@@ -52,9 +54,19 @@ fun SymptomSettingsScreen(
     var showAdd by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SymptomEntity?>(null) }
 
-    val filtered = remember(symptoms, query) {
-        if (query.isBlank()) symptoms
-        else symptoms.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val language = LocalAppLanguage.current
+    val filtered = remember(symptoms, query, language) {
+        val q = query.trim()
+        if (q.isBlank()) {
+            symptoms
+        } else {
+            symptoms.filter {
+                // 列表显示的是翻译后的名称，所以搜索也要按当前语言匹配，否则英文界面搜不到任何东西。
+                it.name.contains(q, ignoreCase = true) ||
+                    translate(it.name, language).contains(q, ignoreCase = true) ||
+                    translate(it.category, language).contains(q, ignoreCase = true)
+            }
+        }
     }
     val groups = remember(filtered) { filtered.groupBy { it.category } }
     val enabledCount = symptoms.count { it.enabled }

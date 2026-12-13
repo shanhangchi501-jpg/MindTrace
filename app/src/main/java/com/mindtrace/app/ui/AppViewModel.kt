@@ -30,16 +30,21 @@ import com.mindtrace.app.report.ReportOptions
 import com.mindtrace.app.report.ReportPdfGenerator
 import com.mindtrace.app.work.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
+
+private const val FAILED_ATTEMPTS_BEFORE_COOLDOWN = 5
+private const val LOCKOUT_COOLDOWN_MILLIS = 30_000L
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -85,7 +90,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val diagnoses: StateFlow<List<DiagnosisEntity>> = container.diagnosisRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val today: StateFlow<String> = MutableStateFlow(DateUtils.todayIso()).asStateFlow()
+    private val _today = MutableStateFlow(DateUtils.todayIso())
+    val today: StateFlow<String> = _today.asStateFlow()
+
+    /**
+     * 跨过午夜之后「今天」要变成新的日期，否则首页、药物页与趋势区间都会停在昨天。
+     * 应用一直开着时靠内部定时器，从后台回来时靠 MainActivity.onStart 再调一次。
+     */
+    fun refreshToday() {
+        val current = DateUtils.todayIso()
+        if (_today.value != current) _today.value = current
+    }
 
     val todayLogs = today.flatMapLatest { date ->
         container.medicationRepository.observeLogsForDate(date)
@@ -95,18 +110,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * 近 30 天的服药记录。药物页的依从率依赖它重新计算，
      * 这样补记 / 撤销过去某一天的剂量之后圆环会立刻更新。
      */
-    val recentMedicationLogs = run {
-        val (start, end) = DateUtils.rangeForDays(30)
-        container.medicationRepository.observeLogs(start, end)
+    val recentMedicationLogs = today.flatMapLatest { date ->
+        val end = DateUtils.parse(date) ?: DateUtils.today()
+        val (start, endIso) = DateUtils.rangeForDays(30, end)
+        container.medicationRepository.observeLogs(start, endIso)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val insightsDays = MutableStateFlow(settingsStore.defaultReportDays)
-    val insightsCheckIns = insightsDays.flatMapLatest { days ->
+
+    /** 「今天」或所选区间变化时都要重新计算趋势数据。 */
+    private val insightsWindow = combine(today, insightsDays) { _, days -> days }
+
+    val insightsCheckIns = insightsWindow.flatMapLatest { days ->
         val (start, end) = DateUtils.rangeForDays(days)
         container.checkInRepository.observeRange(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val insightsLogs = insightsDays.flatMapLatest { days ->
+    val insightsLogs = insightsWindow.flatMapLatest { days ->
         val (start, end) = DateUtils.rangeForDays(days)
         container.medicationRepository.observeLogs(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -124,6 +144,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             container.symptomRepository.ensureSeeded()
             syncReminders()
+        }
+        // 应用一直开着（没有经过后台）时也要跨过午夜更新「今天」。
+        viewModelScope.launch {
+            while (true) {
+                refreshToday()
+                delay(60_000L)
+            }
         }
     }
 
@@ -158,12 +185,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unlockWithPin(pin: String): Boolean {
         val ok = settingsStore.verifyPin(pin)
-        if (ok) locked = false
+        if (ok) {
+            locked = false
+            clearLockout()
+        }
         return ok
     }
 
     fun unlockWithBiometric() {
         locked = false
+        clearLockout()
+    }
+
+    /** 冷却结束时间戳（0 表示当前没有冷却）。 */
+    fun lockoutCooldownUntil(): Long = settingsStore.lockCooldownUntil
+
+    /**
+     * 记录一次 PIN 失败。达到上限时返回新的冷却结束时间戳（> 0），否则返回 0。
+     * 计数与冷却时间都写在本地设置里：旋转屏幕或重启应用都不能把 5 次限制清零。
+     */
+    fun registerFailedPinAttempt(): Long {
+        val attempts = settingsStore.lockFailedAttempts + 1
+        if (attempts < FAILED_ATTEMPTS_BEFORE_COOLDOWN) {
+            settingsStore.lockFailedAttempts = attempts
+            return 0L
+        }
+        settingsStore.lockFailedAttempts = 0
+        val until = System.currentTimeMillis() + LOCKOUT_COOLDOWN_MILLIS
+        settingsStore.lockCooldownUntil = until
+        return until
+    }
+
+    private fun clearLockout() {
+        settingsStore.lockFailedAttempts = 0
+        settingsStore.lockCooldownUntil = 0L
     }
 
     fun completeOnboarding(

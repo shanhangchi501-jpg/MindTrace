@@ -115,10 +115,12 @@ fun SettingsScreen(
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val symptoms by viewModel.symptoms.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val biometricAvailable = remember {
-        BiometricManager.from(context)
-            .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-            BiometricManager.BIOMETRIC_SUCCESS
+    var biometricAvailable by remember {
+        mutableStateOf(
+            BiometricManager.from(context)
+                .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        )
     }
 
     var notificationsAllowed by remember { mutableStateOf(NotificationHelper.canNotify(context)) }
@@ -139,6 +141,10 @@ fun SettingsScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationsAllowed = NotificationHelper.canNotify(context)
         exactAlarmsAllowed = ReminderScheduler.exactAlarmsGranted(context)
+        // 用户可能在系统设置里新录入指纹 / 面容，回到应用时要重新判断。
+        biometricAvailable = BiometricManager.from(context)
+            .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+            BiometricManager.BIOMETRIC_SUCCESS
     }
 
     fun openNotificationSettings() {
@@ -204,12 +210,25 @@ fun SettingsScreen(
     val createBackup = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
+        // 先取走密码并清空状态：取消选择、或界面被重建时都不能把明文密码留在内存里。
+        val password = backupPassword
+        backupPassword = ""
         if (uri == null) return@rememberLauncherForActivityResult
+        if (password.length < 8) {
+            // 进程被回收 / 自动锁定后重建界面会丢掉刚输入的密码，
+            // 这时绝不能生成一个用空密码加密的备份。
+            Toast.makeText(
+                context,
+                translate("备份密码已失效，请重新导出。", language),
+                Toast.LENGTH_LONG
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
         scope.launch {
             busy = true
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output ->
-                    viewModel.writeEncryptedBackup(output, backupPassword.toCharArray())
+                    viewModel.writeEncryptedBackup(output, password.toCharArray())
                 } ?: error(translate("无法写入所选位置", language))
             }.onSuccess {
                 Toast.makeText(
@@ -225,7 +244,6 @@ fun SettingsScreen(
                     Toast.LENGTH_LONG
                 ).show()
             }
-            backupPassword = ""
             busy = false
         }
     }
@@ -648,27 +666,39 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Backup,
                     title = "导出加密备份",
                     subtitle = "含记录、药物、量表、日记、安全计划；不含 PIN 和提醒设置",
-                    onClick = { showBackupPassword = true }
+                    onClick = { if (!busy) showBackupPassword = true }
                 )
                 SettingRow(
                     icon = Icons.Rounded.FileDownload,
                     title = "导出 CSV",
                     subtitle = "原始打卡数据，适合自行分析",
-                    onClick = { createCsv.launch("MindTrace-Records-${DateUtils.todayIso()}.csv") }
+                    onClick = {
+                        if (!busy) createCsv.launch("MindTrace-Records-${DateUtils.todayIso()}.csv")
+                    }
                 )
                 SettingRow(
                     icon = Icons.Rounded.Restore,
                     title = "从备份恢复",
                     subtitle = "恢复会覆盖当前全部数据",
-                    onClick = { openBackup.launch(arrayOf("application/octet-stream", "*/*")) }
+                    onClick = {
+                        if (!busy) openBackup.launch(arrayOf("application/octet-stream", "*/*"))
+                    }
                 )
                 SettingRow(
                     icon = Icons.Rounded.Warning,
                     title = "删除全部数据",
                     subtitle = "不可恢复，请先导出备份",
                     tint = MaterialTheme.colorScheme.error,
-                    onClick = { showDeleteAll = true }
+                    onClick = { if (!busy) showDeleteAll = true }
                 )
+                if (busy) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "正在处理，请稍候……",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "更换手机或卸载前请先导出加密备份。卸载会销毁本机密钥，数据无法恢复；PIN 和备份密码也没有找回入口。",

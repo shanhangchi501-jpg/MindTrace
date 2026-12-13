@@ -90,7 +90,8 @@ fun HomeScreen(
     val scales by viewModel.scales.collectAsStateWithLifecycle()
     val journal by viewModel.journal.collectAsStateWithLifecycle()
     val language = LocalAppLanguage.current
-    val today = DateUtils.todayIso()
+    // 用 ViewModel 的「今天」：跨过午夜或从后台回来时会自动变成新的一天。
+    val today by viewModel.today.collectAsStateWithLifecycle()
     val todayCheckIn = checkIns.firstOrNull { it.date == today }
     val symptomNames = remember(symptoms) { symptoms.associate { it.id to it.name } }
     val asNeededMeds = medications.filter { it.asNeeded && it.coversDate(today) }

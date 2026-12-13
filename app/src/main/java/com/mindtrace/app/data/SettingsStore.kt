@@ -134,6 +134,18 @@ class SettingsStore(context: Context) {
     val hasPin: Boolean
         get() = !sp.getString("pin_hash", null).isNullOrBlank()
 
+    /**
+     * 界面门禁的连续失败次数与冷却结束时间。
+     * 放在本地设置里是为了让旋转屏幕 / 重启应用都无法绕过 5 次限制。
+     */
+    var lockFailedAttempts: Int
+        get() = sp.getInt("lock_failed_attempts", 0)
+        set(value) = sp.edit().putInt("lock_failed_attempts", value.coerceAtLeast(0)).apply()
+
+    var lockCooldownUntil: Long
+        get() = sp.getLong("lock_cooldown_until", 0L)
+        set(value) = sp.edit().putLong("lock_cooldown_until", value).apply()
+
     val hasAnyUnlock: Boolean
         get() = hasPin || biometricEnabled
 
