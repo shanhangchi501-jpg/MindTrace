@@ -23,9 +23,14 @@ import com.mindtrace.app.ui.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mindtrace.app.ui.components.InfoBanner
 import com.mindtrace.app.ui.components.PrimaryActionButton
@@ -46,10 +51,19 @@ fun ReminderHelpScreen(
     val context = LocalContext.current
     val language = LocalAppLanguage.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val permissionGranted = NotificationHelper.notificationPermissionGranted(context)
-    val systemNotifications = NotificationHelper.notificationsEnabled(context)
-    val channelEnabled = NotificationHelper.remindersChannelEnabled(context)
-    val exactAlarm = ReminderScheduler.exactAlarmsGranted(context)
+    // 权限状态会随着用户去系统设置而改变，回到应用时必须重新读取，
+    // 否则页面会一直显示修改前的「未允许 / 已关闭」。
+    var permissionGranted by remember { mutableStateOf(NotificationHelper.notificationPermissionGranted(context)) }
+    var systemNotifications by remember { mutableStateOf(NotificationHelper.notificationsEnabled(context)) }
+    var channelEnabled by remember { mutableStateOf(NotificationHelper.remindersChannelEnabled(context)) }
+    var exactAlarm by remember { mutableStateOf(ReminderScheduler.exactAlarmsGranted(context)) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        permissionGranted = NotificationHelper.notificationPermissionGranted(context)
+        systemNotifications = NotificationHelper.notificationsEnabled(context)
+        channelEnabled = NotificationHelper.remindersChannelEnabled(context)
+        exactAlarm = ReminderScheduler.exactAlarmsGranted(context)
+    }
 
     fun toast(message: String) {
         Toast.makeText(context, translate(message, language), Toast.LENGTH_LONG).show()

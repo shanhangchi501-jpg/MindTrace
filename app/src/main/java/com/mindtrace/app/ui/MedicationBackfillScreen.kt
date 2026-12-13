@@ -69,11 +69,9 @@ fun MedicationBackfillScreen(
     var doses by remember { mutableStateOf(emptyList<DoseSlot>()) }
     var asNeededTime by remember { mutableStateOf(DateUtils.nowTimeLabel()) }
 
-    // 第一次进入默认停在昨天；之后保留用户上次选择的日期。
+    // 第一次进入默认停在昨天；之后保留用户上次选择的日期（包括用户主动选的今天）。
     LaunchedEffect(Unit) {
-        if (viewModel.backfillDate.value == DateUtils.todayIso()) {
-            viewModel.setBackfillDate(DateUtils.iso(DateUtils.daysAgo(1)))
-        }
+        viewModel.applyBackfillDefaultDate()
     }
     LaunchedEffect(date, medications, logs) {
         doses = viewModel.dosesFor(date)

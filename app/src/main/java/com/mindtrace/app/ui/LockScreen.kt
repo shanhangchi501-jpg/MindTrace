@@ -27,7 +27,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,8 +54,8 @@ fun LockScreen(viewModel: AppViewModel) {
 
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var failedAttempts by remember { mutableIntStateOf(0) }
-    var cooldownUntil by remember { mutableLongStateOf(0L) }
+    // 冷却来自本地设置：旋转屏幕或重启应用不会把失败次数清零。
+    var cooldownUntil by remember { mutableLongStateOf(viewModel.lockoutCooldownUntil()) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val biometricAvailable = remember {
@@ -75,17 +74,12 @@ fun LockScreen(viewModel: AppViewModel) {
         if (now < cooldownUntil) return
         if (viewModel.unlockWithPin(pin)) {
             error = null
-        } else {
-            failedAttempts++
-            pin = ""
-            if (failedAttempts >= 5) {
-                failedAttempts = 0
-                cooldownUntil = System.currentTimeMillis() + 30_000
-                error = "尝试次数过多，请 30 秒后再试。"
-            } else {
-                error = "PIN 不正确，再试一次。"
-            }
+            return
         }
+        pin = ""
+        val until = viewModel.registerFailedPinAttempt()
+        cooldownUntil = until
+        error = if (until > 0L) "尝试次数过多，请 30 秒后再试。" else "PIN 不正确，再试一次。"
     }
 
     fun launchBiometric() {

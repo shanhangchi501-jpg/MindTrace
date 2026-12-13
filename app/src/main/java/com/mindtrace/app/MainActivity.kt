@@ -33,6 +33,11 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // 只有真正的新一次启动才计入「打开次数」：旋转屏幕（savedInstanceState != null）
+        // 与后台提醒拉起进程都不算。
+        if (savedInstanceState == null) {
+            viewModel.markAppOpened()
+        }
         notificationDestination = intent.getStringExtra(EXTRA_DESTINATION)
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -67,6 +72,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // 从后台回到前台时可能已经跨过午夜，这里把「今天」刷新成新的日期。
+        viewModel.refreshToday()
         viewModel.onAppForegrounded()
     }
 

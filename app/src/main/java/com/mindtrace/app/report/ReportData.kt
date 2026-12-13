@@ -11,6 +11,7 @@ import com.mindtrace.app.data.MedicationLogEntity
 import com.mindtrace.app.data.ProfileEntity
 import com.mindtrace.app.data.ScaleAssessmentEntity
 import com.mindtrace.app.data.SafetyCatalog
+import com.mindtrace.app.data.hasAnyContent
 import com.mindtrace.app.data.parseSymptomSeverity
 import java.time.LocalDate
 
@@ -50,10 +51,7 @@ data class ReportData(
     val diagnoses: List<DiagnosisEntity> = emptyList()
 ) {
     val recordedDays: Int
-        get() = checkIns.count {
-            it.mood != null || it.anxiety != null || it.sleepHours != null ||
-                it.symptoms.isNotBlank() || it.notes.isNotBlank()
-        }
+        get() = checkIns.count { it.hasAnyContent() }
 
     val averageMood: Float?
         get() = checkIns.mapNotNull { it.mood?.toFloat() }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
@@ -81,7 +79,6 @@ data class ReportData(
                 }
             }
             return stats.entries
-                .filter { it.key != "concentration" }
                 .map { (id, acc) ->
                     SymptomStat(
                         id = id,
@@ -130,6 +127,9 @@ object ReportBuilder {
             .filter { med ->
                 med.startDate <= endDate && (med.endDate == null || med.endDate >= startDate)
             }
+            // 报告只印前几种药物，必须先让「在服」的排在前面，否则已停用的记录会把
+            // 正在吃的药挤出列表（数据库查询没有 ORDER BY）。
+            .sortedWith(compareByDescending<MedicationEntity> { it.active }.thenBy { it.createdAt })
         val logs = container.medicationRepository.getAllLogs()
             .filter { it.date in startDate..endDate }
         val scales = container.scaleRepository.getAll()

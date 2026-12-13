@@ -263,82 +263,100 @@ class MedicationRepository(
         logDao.upsert(entity)
     }
 
-    suspend fun dosesFor(date: String, medications: List<MedicationEntity>, logs: List<MedicationLogEntity>): List<DoseSlot> {
-        val target = DateUtils.parse(date) ?: return emptyList()
-        val today = DateUtils.today()
-        val logKey = logs.associateBy { it.medicationId to it.time }
-        return medications
-            .filter { it.active && it.startDate <= date && (it.endDate == null || it.endDate >= date) }
-            .filter { !it.asNeeded }
-            .flatMap { med ->
-                med.times.split(',').filter { it.isNotBlank() }.map { time ->
-                    val log = logKey[med.id to time]
-                    val status = when {
-                        log?.status == "taken" -> DoseStatus.TAKEN
-                        log?.status == "skipped" -> DoseStatus.SKIPPED
-                        log?.status == "missed" -> DoseStatus.MISSED
-                        target.isBefore(today) -> DoseStatus.MISSED
-                        else -> DoseStatus.PENDING
-                    }
-                    DoseSlot(med, time, status, log)
-                }
-            }
-            .sortedBy { it.time }
-    }
-
-    suspend fun adherence(start: String, end: String): AdherenceSummary {
-        val meds = medicationDao.getActive()
-        val logs = logDao.getAll()
-        val startDate = DateUtils.parse(start) ?: return AdherenceSummary()
-        val endDate = DateUtils.parse(end) ?: return AdherenceSummary()
-        val today = DateUtils.today()
-        val logKey = logs.associateBy { Triple(it.medicationId, it.date, it.time) }
-        var total = 0
-        var taken = 0
-        var missed = 0
-        var day = startDate
-        while (!day.isAfter(endDate)) {
-            val date = DateUtils.iso(day)
-            val isToday = day == today
-            if (day.isBefore(today) || isToday) {
-                meds.filter { it.startDate <= date && (it.endDate == null || it.endDate >= date) }
-                    .filter { !it.asNeeded }
-                    .forEach { med ->
-                        med.times.split(',').filter { it.isNotBlank() }.forEach { time ->
-                            val log = logKey[Triple(med.id, date, time)]
-                            // 今天的未打卡剂量不计入分母，但今天已记录的剂量会计入，
-                            // 这样完成今天的用药后能立刻看到依从率变化。
-                            if (day.isBefore(today) || log != null) {
-                                // 「跳过」已不再是可用操作；历史 skipped 记录不计入
-                                // 分母，避免旧数据继续拉低依从率。
-                                when (log?.status) {
-                                    "taken" -> {
-                                        total++
-                                        taken++
-                                    }
-                                    "skipped" -> Unit
-                                    "missed" -> {
-                                        total++
-                                        missed++
-                                    }
-                                    else -> {
-                                        total++
-                                        missed++
-                                    }
-                                }
-                            }
-                        }
-                    }
-            }
-            day = day.plusDays(1)
-        }
-        return AdherenceSummary(total, taken, 0, missed)
-    }
+    suspend fun adherence(start: String, end: String): AdherenceSummary =
+        adherenceBetween(start, end, medicationDao.getActive(), logDao.getAll())
 
     suspend fun clear() {
         logDao.clear()
         medicationDao.clear()
     }
+}
+
+/**
+ * 计算某一天的定时用药槽位。纯函数：只依赖传入的药物与日志，
+ * 这样界面可以直接从观察到的数据推导，不需要一次性查询再手动刷新。
+ */
+fun dosesOn(
+    date: String,
+    medications: List<MedicationEntity>,
+    logs: List<MedicationLogEntity>
+): List<DoseSlot> {
+    val target = DateUtils.parse(date) ?: return emptyList()
+    val today = DateUtils.today()
+    val logKey = logs.associateBy { it.medicationId to it.time }
+    return medications
+        .filter { it.active && it.coversDate(date) }
+        .filter { !it.asNeeded }
+        .flatMap { med ->
+            med.times.split(',').filter { it.isNotBlank() }.map { time ->
+                val log = logKey[med.id to time]
+                val status = when {
+                    log?.status == "taken" -> DoseStatus.TAKEN
+                    log?.status == "skipped" -> DoseStatus.SKIPPED
+                    log?.status == "missed" -> DoseStatus.MISSED
+                    target.isBefore(today) -> DoseStatus.MISSED
+                    else -> DoseStatus.PENDING
+                }
+                DoseSlot(med, time, status, log)
+            }
+        }
+        .sortedBy { it.time }
+}
+
+/**
+ * 依从率同样是纯函数：传进来哪批药物与日志，就按它们算。
+ * 界面用 Flow 把观察到的数据喂进来，任何写入都会自动重算。
+ */
+fun adherenceBetween(
+    start: String,
+    end: String,
+    meds: List<MedicationEntity>,
+    logs: List<MedicationLogEntity>
+): AdherenceSummary {
+    val startDate = DateUtils.parse(start) ?: return AdherenceSummary()
+    val endDate = DateUtils.parse(end) ?: return AdherenceSummary()
+    val today = DateUtils.today()
+    val logKey = logs.associateBy { Triple(it.medicationId, it.date, it.time) }
+    var total = 0
+    var taken = 0
+    var missed = 0
+    var day = startDate
+    while (!day.isAfter(endDate)) {
+        val date = DateUtils.iso(day)
+        val isToday = day == today
+        if (day.isBefore(today) || isToday) {
+            meds.filter { it.active && it.coversDate(date) }
+                .filter { !it.asNeeded }
+                .forEach { med ->
+                    med.times.split(',').filter { it.isNotBlank() }.forEach { time ->
+                        val log = logKey[Triple(med.id, date, time)]
+                        // 今天的未打卡剂量不计入分母，但今天已记录的剂量会计入，
+                        // 这样完成今天的用药后能立刻看到依从率变化。
+                        if (day.isBefore(today) || log != null) {
+                            // 「跳过」已不再是可用操作；历史 skipped 记录不计入
+                            // 分母，避免旧数据继续拉低依从率。
+                            when (log?.status) {
+                                "taken" -> {
+                                    total++
+                                    taken++
+                                }
+                                "skipped" -> Unit
+                                "missed" -> {
+                                    total++
+                                    missed++
+                                }
+                                else -> {
+                                    total++
+                                    missed++
+                                }
+                            }
+                        }
+                    }
+                }
+        }
+        day = day.plusDays(1)
+    }
+    return AdherenceSummary(total, taken, 0, missed)
 }
 
 class ScaleRepository(private val dao: ScaleDao) {

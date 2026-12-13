@@ -58,12 +58,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mindtrace.app.data.AdherenceSummary
 import com.mindtrace.app.data.DateUtils
-import com.mindtrace.app.data.DoseSlot
 import com.mindtrace.app.data.DoseStatus
 import com.mindtrace.app.data.MedicationEntity
 import com.mindtrace.app.data.MedicationLogEntity
+import com.mindtrace.app.data.coversDate
 import com.mindtrace.app.data.displayLabel
 import com.mindtrace.app.data.displayName
 import kotlinx.coroutines.delay
@@ -87,15 +86,14 @@ fun MedicationsScreen(
     val medications by viewModel.allMedications.collectAsStateWithLifecycle()
     val todayLogs by viewModel.todayLogs.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val today = DateUtils.todayIso()
+    // 与首页同一个「今天」来源，跨过午夜后不会仍按昨天计算。
+    val today by viewModel.today.collectAsStateWithLifecycle()
     val english = LocalAppLanguage.current.isEnglish
 
-    var doses by remember { mutableStateOf(emptyList<DoseSlot>()) }
-    var adherence by remember { mutableStateOf(AdherenceSummary()) }
-    LaunchedEffect(medications, todayLogs, today) {
-        doses = viewModel.dosesFor(today)
-        adherence = viewModel.adherenceFor(30)
-    }
+    // 今天的用药与近 30 天统计都由 ViewModel 从观察到的数据推导，
+    // 记录 / 撤销 / 补记 / 改药之后会自动刷新，不依赖某个刷新键。
+    val doses by viewModel.todayDoses.collectAsStateWithLifecycle()
+    val adherence by viewModel.adherence30.collectAsStateWithLifecycle()
 
     val active = medications.filter { it.active }
     val orderIds = remember(settings.medicationOrder) {
@@ -116,7 +114,7 @@ fun MedicationsScreen(
     }
     val haptics = LocalHapticFeedback.current
     val inactive = medications.filterNot { it.active }
-    val asNeeded = active.filter { it.asNeeded }
+    val asNeeded = active.filter { it.asNeeded && it.coversDate(today) }
     val takenToday = doses.count { it.status == DoseStatus.TAKEN }
     val asNeededIds = asNeeded.map { it.id }.toSet()
     val asNeededTodayLogs = todayLogs
@@ -411,6 +409,9 @@ fun MedicationsScreen(
 /**
  * 按需用药的一行记录入口。按钮点击后立即写入日志，并同时给出：
  * 触觉反馈、Toast、今日次数与最近一次时间，避免看起来“没有反应”。
+ *
+ * 首页与药物页会同时组合（底部标签常驻），[showToast] 只在一个页面打开，
+ * 否则点一次会弹出两条 Toast。
  */
 @Composable
 fun AsNeededMedicationRow(
@@ -418,34 +419,45 @@ fun AsNeededMedicationRow(
     logs: List<MedicationLogEntity>,
     onLog: () -> Unit,
     onUndo: () -> Unit = {},
-    compact: Boolean = false
+    compact: Boolean = false,
+    showToast: Boolean = true
 ) {
     val context = LocalContext.current
     val language = LocalAppLanguage.current
     val haptic = LocalHapticFeedback.current
-    var feedbackTick by remember { mutableIntStateOf(0) }
-    var lastCount by remember { mutableIntStateOf(logs.size) }
+    var feedbackTick by remember(medication.id) { mutableIntStateOf(0) }
+    var lastCount by remember(medication.id) { mutableIntStateOf(logs.size) }
+    // 只有用户真的点了按钮才给反馈：数据首次加载（0 → N）不是用户操作。
+    var awaitingWrite by remember(medication.id) { mutableStateOf(false) }
 
-    // 只在数据库日志确实增加后给出成功反馈，避免写入失败时误报。
-    LaunchedEffect(logs.size) {
+    LaunchedEffect(awaitingWrite, logs.size) {
+        if (!awaitingWrite) {
+            lastCount = logs.size
+            return@LaunchedEffect
+        }
         when {
             logs.size > lastCount -> {
                 feedbackTick += 1
-                Toast.makeText(
-                    context,
-                    translate("已记录一次", language),
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (showToast) {
+                    Toast.makeText(
+                        context,
+                        translate("已记录一次", language),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
             logs.size < lastCount -> {
                 feedbackTick = 0
-                Toast.makeText(
-                    context,
-                    translate("已撤销一次", language),
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (showToast) {
+                    Toast.makeText(
+                        context,
+                        translate("已撤销一次", language),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
+        awaitingWrite = false
         lastCount = logs.size
     }
 
@@ -488,7 +500,10 @@ fun AsNeededMedicationRow(
             }
             Spacer(Modifier.width(6.dp))
             if (logs.isNotEmpty()) {
-                IconButton(onClick = onUndo) {
+                IconButton(onClick = {
+                    awaitingWrite = true
+                    onUndo()
+                }) {
                     Icon(
                         Icons.Rounded.Undo,
                         contentDescription = if (language.isEnglish) "Undo last log" else "撤销最近一次",
@@ -500,6 +515,7 @@ fun AsNeededMedicationRow(
             FilledTonalButton(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    awaitingWrite = true
                     onLog()
                 },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)

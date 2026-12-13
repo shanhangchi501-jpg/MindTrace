@@ -24,22 +24,29 @@ import com.mindtrace.app.data.ScaleAssessmentEntity
 import com.mindtrace.app.data.ScaleCatalog
 import com.mindtrace.app.data.SymptomEntity
 import com.mindtrace.app.data.UiSettings
+import com.mindtrace.app.data.adherenceBetween
+import com.mindtrace.app.data.dosesOn
 import com.mindtrace.app.report.ReportBuilder
 import com.mindtrace.app.report.ReportData
 import com.mindtrace.app.report.ReportOptions
 import com.mindtrace.app.report.ReportPdfGenerator
 import com.mindtrace.app.work.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
+
+private const val FAILED_ATTEMPTS_BEFORE_COOLDOWN = 5
+private const val LOCKOUT_COOLDOWN_MILLIS = 30_000L
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -85,22 +92,71 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val diagnoses: StateFlow<List<DiagnosisEntity>> = container.diagnosisRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val today: StateFlow<String> = MutableStateFlow(DateUtils.todayIso()).asStateFlow()
+    private val _today = MutableStateFlow(DateUtils.todayIso())
+    val today: StateFlow<String> = _today.asStateFlow()
+
+    /**
+     * 跨过午夜之后「今天」要变成新的日期，否则首页、药物页与趋势区间都会停在昨天。
+     * 应用一直开着时靠内部定时器，从后台回来时靠 MainActivity.onStart 再调一次。
+     */
+    fun refreshToday() {
+        val current = DateUtils.todayIso()
+        if (_today.value != current) _today.value = current
+    }
 
     val todayLogs = today.flatMapLatest { date ->
         container.medicationRepository.observeLogsForDate(date)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * 近 30 天的服药记录。药物页的依从率依赖它重新计算，
+     * 这样补记 / 撤销过去某一天的剂量之后圆环会立刻更新。
+     */
+    val recentMedicationLogs = today.flatMapLatest { date ->
+        val end = DateUtils.parse(date) ?: DateUtils.today()
+        val (start, endIso) = DateUtils.rangeForDays(30, end)
+        container.medicationRepository.observeLogs(start, endIso)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val insightsDays = MutableStateFlow(settingsStore.defaultReportDays)
-    val insightsCheckIns = insightsDays.flatMapLatest { days ->
+
+    /** 「今天」或所选区间变化时都要重新计算趋势数据。 */
+    private val insightsWindow = combine(today, insightsDays) { _, days -> days }
+
+    val insightsCheckIns = insightsWindow.flatMapLatest { days ->
         val (start, end) = DateUtils.rangeForDays(days)
         container.checkInRepository.observeRange(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val insightsLogs = insightsDays.flatMapLatest { days ->
+    val insightsLogs = insightsWindow.flatMapLatest { days ->
         val (start, end) = DateUtils.rangeForDays(days)
         container.medicationRepository.observeLogs(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 今天的定时用药：由「今天 + 在服药物 + 今天日志」推导，任何写入都会自动刷新。 */
+    val todayDoses: StateFlow<List<DoseSlot>> =
+        combine(today, medications, todayLogs) { date, meds, logs ->
+            dosesOn(date, meds, logs)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * 药物页的「近 30 天按时服药」统计。
+     * 直接用观察到的药物与日志推导，不再「算一次 + 手动刷新」，
+     * 记录 / 撤销 / 补记 / 改药之后都会自己变。
+     */
+    val adherence30: StateFlow<AdherenceSummary> =
+        combine(today, medications, recentMedicationLogs) { date, meds, logs ->
+            val end = DateUtils.parse(date) ?: DateUtils.today()
+            val (start, endIso) = DateUtils.rangeForDays(30, end)
+            adherenceBetween(start, endIso, meds, logs)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AdherenceSummary())
+
+    /** 趋势页的依从率：跟随所选区间与日志变化。 */
+    val insightsAdherence: StateFlow<AdherenceSummary> =
+        combine(insightsDays, medications, insightsLogs) { days, meds, logs ->
+            val (start, end) = DateUtils.rangeForDays(days)
+            adherenceBetween(start, end, meds, logs)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AdherenceSummary())
 
     var locked by mutableStateOf(
         settingsStore.onboardingComplete &&
@@ -116,10 +172,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             container.symptomRepository.ensureSeeded()
             syncReminders()
         }
+        // 应用一直开着（没有经过后台）时也要跨过午夜更新「今天」。
+        viewModelScope.launch {
+            while (true) {
+                refreshToday()
+                delay(60_000L)
+            }
+        }
     }
 
     fun refreshSettings() {
         _settings.value = settingsStore.snapshot()
+    }
+
+    /** 用户真的打开了界面时累加一次（后台的提醒广播不算「打开」）。 */
+    fun markAppOpened() {
+        settingsStore.appLaunchCount = settingsStore.appLaunchCount + 1
+        refreshSettings()
     }
 
     fun lockNow() {
@@ -143,12 +212,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unlockWithPin(pin: String): Boolean {
         val ok = settingsStore.verifyPin(pin)
-        if (ok) locked = false
+        if (ok) {
+            locked = false
+            clearLockout()
+        }
         return ok
     }
 
     fun unlockWithBiometric() {
         locked = false
+        clearLockout()
+    }
+
+    /** 冷却结束时间戳（0 表示当前没有冷却）。 */
+    fun lockoutCooldownUntil(): Long = settingsStore.lockCooldownUntil
+
+    /**
+     * 记录一次 PIN 失败。达到上限时返回新的冷却结束时间戳（> 0），否则返回 0。
+     * 计数与冷却时间都写在本地设置里：旋转屏幕或重启应用都不能把 5 次限制清零。
+     */
+    fun registerFailedPinAttempt(): Long {
+        val attempts = settingsStore.lockFailedAttempts + 1
+        if (attempts < FAILED_ATTEMPTS_BEFORE_COOLDOWN) {
+            settingsStore.lockFailedAttempts = attempts
+            return 0L
+        }
+        settingsStore.lockFailedAttempts = 0
+        val until = System.currentTimeMillis() + LOCKOUT_COOLDOWN_MILLIS
+        settingsStore.lockCooldownUntil = until
+        return until
+    }
+
+    private fun clearLockout() {
+        settingsStore.lockFailedAttempts = 0
+        settingsStore.lockCooldownUntil = 0L
     }
 
     fun completeOnboarding(
@@ -274,6 +371,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         backfillDate.value = date
     }
 
+    private var backfillDefaultApplied = false
+
+    /**
+     * 第一次打开「补记」时默认停在昨天。用户自己选了今天也应该被尊重，
+     * 所以只在这个进程里应用一次，而不是每次进入页面都判断一次。
+     */
+    fun applyBackfillDefaultDate() {
+        if (backfillDefaultApplied) return
+        backfillDefaultApplied = true
+        if (backfillDate.value == DateUtils.todayIso()) {
+            backfillDate.value = DateUtils.iso(DateUtils.daysAgo(1))
+        }
+    }
+
     /** 补记 / 修正历史服药数据：直接修改该日期的记录，不新增数据段、不做补记标记。 */
     fun setDoseRecord(medicationId: Long, date: String, time: String, taken: Boolean, takenAt: Long) {
         viewModelScope.launch {
@@ -281,15 +392,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 补记页需要任意一天的槽位（不在界面里常驻观察），这里按需查询一次。 */
     suspend fun dosesFor(date: String): List<DoseSlot> {
         val meds = container.medicationRepository.getActive()
         val logs = container.medicationRepository.getAllLogs().filter { it.date == date }
-        return container.medicationRepository.dosesFor(date, meds, logs)
-    }
-
-    suspend fun adherenceFor(days: Int): AdherenceSummary {
-        val (start, end) = DateUtils.rangeForDays(days)
-        return container.medicationRepository.adherence(start, end)
+        return dosesOn(date, meds, logs)
     }
 
     suspend fun submitScale(type: String, answers: List<Int>): ScaleAssessmentEntity {

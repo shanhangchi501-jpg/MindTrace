@@ -17,7 +17,8 @@ class AppContainer(context: Context) {
 
     init {
         AppLocale.current = settings.resolvedLanguage()
-        settings.appLaunchCount = settings.appLaunchCount + 1
+        // 「打开次数」由 MainActivity 在真正打开界面时累加；这里不能再加，
+        // 否则后台的提醒广播把进程拉起来也会算一次「打开」。
     }
 
     val database: MindTraceDatabase by lazy {

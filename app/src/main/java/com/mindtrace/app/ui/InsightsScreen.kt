@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mindtrace.app.data.AdherenceSummary
 import com.mindtrace.app.data.CheckInEntity
 import com.mindtrace.app.data.DateUtils
 import com.mindtrace.app.data.ScaleCatalog
@@ -74,8 +73,8 @@ fun InsightsScreen(
     val english = LocalAppLanguage.current.isEnglish
     val symptoms by viewModel.symptoms.collectAsStateWithLifecycle()
     val scales by viewModel.scales.collectAsStateWithLifecycle()
-    var adherence by remember { mutableStateOf(AdherenceSummary()) }
-    LaunchedEffect(days) { adherence = viewModel.adherenceFor(days) }
+    // 依从率直接由观察到的日志推导，记录 / 补记之后自动更新。
+    val adherence by viewModel.insightsAdherence.collectAsStateWithLifecycle()
 
     val dates = remember(days) { DateUtils.lastNDates(days) }
     val byDate = remember(checkIns) { checkIns.associateBy { it.date } }
@@ -91,6 +90,9 @@ fun InsightsScreen(
         val iso = DateUtils.iso(date)
         ChartPoint(DateUtils.displayShort(iso), byDate[iso]?.sleepHours)
     }
+    // 睡眠输入范围是 0–24 小时。有超过 12 小时的数据时把纵轴放大到 24，
+    // 否则 13 小时和 22 小时都会被画在同一条 12 小时网格线上。
+    val sleepAxisMax = if (sleepPoints.any { (it.value ?: 0f) > 12f }) 24f else 12f
     val symptomNames = remember(symptoms) { symptoms.associate { it.id to it.name } }
     val topSymptoms = remember(checkIns, symptomNames) {
         checkIns.symptomFrequency()
@@ -262,7 +264,7 @@ fun InsightsScreen(
                         points = sleepPoints,
                         color = MaterialTheme.colorScheme.tertiary,
                         minValue = 0f,
-                        maxValue = 12f
+                        maxValue = sleepAxisMax
                     )
                 }
             }

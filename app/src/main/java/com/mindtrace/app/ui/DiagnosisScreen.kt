@@ -409,7 +409,7 @@ private fun CustomDiagnosisForm(
         Spacer(Modifier.height(10.dp))
         DateField(
             label = "确诊日期（可选）",
-            isoDate = date ?: DateUtils.todayIso(),
+            isoDate = date.orEmpty(),
             onDateChange = { date = it }
         )
         if (date != null) {
@@ -462,6 +462,8 @@ private fun DiagnosisDetailDialog(
     onSave: (DiagnosisEntity) -> Unit
 ) {
     var name by remember(initial) { mutableStateOf(if (english && initial.nameEn.isNotBlank()) initial.nameEn else initial.name) }
+    // 只有真的改过名字才覆盖；否则保存状态/日期时不该把中英文名一起改掉。
+    var nameEdited by remember(initial) { mutableStateOf(false) }
     var code by remember(initial) { mutableStateOf(initial.code) }
     var status by remember(initial) { mutableStateOf(initial.status) }
     var date by remember(initial) { mutableStateOf(initial.diagnosedDate) }
@@ -489,7 +491,7 @@ private fun DiagnosisDetailDialog(
                 } else {
                     OutlinedTextField(
                         value = name,
-                        onValueChange = { name = it.take(80) },
+                        onValueChange = { name = it.take(80); nameEdited = true },
                         label = { Text("诊断名称") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -519,7 +521,7 @@ private fun DiagnosisDetailDialog(
                 Spacer(Modifier.height(10.dp))
                 DateField(
                     label = "确诊日期（可选）",
-                    isoDate = date ?: DateUtils.todayIso(),
+                    isoDate = date.orEmpty(),
                     onDateChange = { date = it }
                 )
                 if (date != null) {
@@ -549,8 +551,20 @@ private fun DiagnosisDetailDialog(
                 onClick = {
                     onSave(
                         initial.copy(
-                            name = if (lockIdentity) initial.name else name.trim(),
-                            nameEn = if (lockIdentity) initial.nameEn else "",
+                            name = when {
+                                lockIdentity -> initial.name
+                                // 没改过名字：原样保留，不要用英文名覆盖中文名
+                                !nameEdited -> initial.name
+                                // 英文界面下改名只替换英文名
+                                english && initial.nameEn.isNotBlank() -> initial.name
+                                else -> name.trim()
+                            },
+                            nameEn = when {
+                                lockIdentity -> initial.nameEn
+                                !nameEdited -> initial.nameEn
+                                english -> name.trim()
+                                else -> ""
+                            },
                             code = if (lockIdentity) initial.code else code.trim(),
                             status = status,
                             diagnosedDate = date,

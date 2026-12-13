@@ -222,7 +222,8 @@ object ReportPdfGenerator {
             )
             drawText(if (english) "Gender" else "性别", margin + 220f, y + 14f, 6.8f, muted)
             drawText(
-                profile?.gender?.ifBlank { "—" } ?: "—",
+                // 数据库里存的是中文标签，英文报告要跟着翻译，否则同一页里只有性别是中文。
+                translate(profile?.gender.orEmpty(), language).ifBlank { "—" },
                 margin + 220f, y + 26f, 8f, ink
             )
             drawText(if (english) "Focus" else "关注方向", margin + 12f, y + 42f, 6.8f, muted)
@@ -704,6 +705,8 @@ object ReportPdfGenerator {
             val moods = dates.map { date -> byDate[DateUtils.iso(date)]?.mood?.toFloat() }
             val anxieties = dates.map { date -> byDate[DateUtils.iso(date)]?.anxiety?.toFloat() }
             val sleeps = dates.map { date -> byDate[DateUtils.iso(date)]?.sleepHours }
+            // 睡眠输入上限是 24 小时：有超过 12 小时的数据时放大纵轴，避免高值全挤在同一条线上。
+            val sleepAxisMax = if (sleeps.filterNotNull().any { it > 12f }) 24f else 12f
 
             val gap = 8f
             val chartWidth = (contentWidth - gap * 2) / 3f
@@ -720,7 +723,7 @@ object ReportPdfGenerator {
             )
             drawMiniChart(
                 if (english) "Sleep h" else "睡眠 小时",
-                labels, sleeps, 0f, 12f, blue,
+                labels, sleeps, 0f, sleepAxisMax, blue,
                 margin + (chartWidth + gap) * 2, top, chartWidth, 66f
             )
             y = top + 74f
@@ -1043,7 +1046,9 @@ object ReportPdfGenerator {
             if (data.ideationEvents.isEmpty()) return
             ensureSpace(44f)
             section(if (english) "Safety-related records" else "安全相关记录")
-            data.ideationEvents.take(2).forEach { (date, rawLabel) ->
+            // 只印两条时应该印最近的两次，而不是区间里最早的两天。
+            val recentIdeation = data.ideationEvents.sortedByDescending { it.first }
+            recentIdeation.take(2).forEach { (date, rawLabel) ->
                 drawText(
                     "• ${DateUtils.displayDate(date)}：${translate(rawLabel, language)}",
                     margin, y + 7f, 7.2f, clay
@@ -1063,9 +1068,16 @@ object ReportPdfGenerator {
 
         private fun drawQuestions() {
             if (data.options.doctorQuestions.isBlank()) return
-            ensureSpace(42f)
+            ensureSpace(56f)
             section(if (english) "Questions for my clinician" else "我想和医生讨论")
-            paragraph(data.options.doctorQuestions, 7.6f, ink, 0f, maxLines = 3)
+            paragraph(
+                data.options.doctorQuestions, 7.6f, ink, 0f, maxLines = 3,
+                // 放不下时要明确告诉读者还有内容，不能让句子悄悄断掉。
+                overflowNote = { hidden ->
+                    if (english) "…$hidden more line(s) are saved in the app."
+                    else "……另有 $hidden 行，完整内容保存在应用里。"
+                }
+            )
             y += 2f
         }
 
@@ -1093,7 +1105,8 @@ object ReportPdfGenerator {
 
         private fun drawJournals() {
             section(if (english) "Journal excerpts" else "日记摘录")
-            val items = data.journals.take(6)
+            // 最多印 6 篇时优先印最近的，最近一次就诊前的日记才是有用的。
+            val items = data.journals.sortedByDescending { it.date }.take(6)
             items.forEach { entry ->
                 val title = entry.title.ifBlank { if (english) "Untitled" else "无标题" }
                 drawText(
@@ -1149,16 +1162,23 @@ object ReportPdfGenerator {
             size: Float,
             color: Int,
             indent: Float,
-            maxLines: Int
+            maxLines: Int,
+            overflowNote: ((Int) -> String)? = null
         ) {
             val p = paint(size, color)
-            val lines = wrap(text, p, contentRight - margin - indent).take(maxLines)
+            val all = wrap(text, p, contentRight - margin - indent)
+            val lines = all.take(maxLines)
             val lineHeight = size * 1.45f
             lines.forEach { line ->
                 canvas?.drawText(line, margin + indent, y + size, p)
                 y += lineHeight
             }
             y += 2f
+            val hidden = all.size - lines.size
+            if (overflowNote != null && hidden > 0) {
+                drawText(overflowNote(hidden), margin + indent, y + size * 0.9f, 6.4f, muted)
+                y += lineHeight * 0.85f
+            }
         }
 
         private fun drawText(

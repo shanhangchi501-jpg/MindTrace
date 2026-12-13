@@ -35,7 +35,6 @@ import com.mindtrace.app.ui.i18n.Text
 import com.mindtrace.app.ui.i18n.translate
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +54,9 @@ import com.mindtrace.app.data.DoseSlot
 import com.mindtrace.app.data.DoseStatus
 import com.mindtrace.app.data.ScaleCatalog
 import com.mindtrace.app.data.ScaleAssessmentEntity
+import com.mindtrace.app.data.coversDate
 import com.mindtrace.app.data.displayLabel
+import com.mindtrace.app.data.hasAnyContent
 import com.mindtrace.app.ui.components.AppMark
 import com.mindtrace.app.ui.components.ChartPoint
 import com.mindtrace.app.ui.components.MiniLineChart
@@ -88,15 +89,14 @@ fun HomeScreen(
     val scales by viewModel.scales.collectAsStateWithLifecycle()
     val journal by viewModel.journal.collectAsStateWithLifecycle()
     val language = LocalAppLanguage.current
-    val today = DateUtils.todayIso()
+    // 用 ViewModel 的「今天」：跨过午夜或从后台回来时会自动变成新的一天。
+    val today by viewModel.today.collectAsStateWithLifecycle()
     val todayCheckIn = checkIns.firstOrNull { it.date == today }
     val symptomNames = remember(symptoms) { symptoms.associate { it.id to it.name } }
-    val asNeededMeds = medications.filter { it.asNeeded }
+    val asNeededMeds = medications.filter { it.asNeeded && it.coversDate(today) }
 
-    var doses by remember { mutableStateOf(emptyList<DoseSlot>()) }
-    LaunchedEffect(medications, todayLogs, today) {
-        doses = viewModel.dosesFor(today)
-    }
+    // 今天的用药由 ViewModel 从观察到的数据推导，打卡后自动刷新。
+    val doses by viewModel.todayDoses.collectAsStateWithLifecycle()
 
     val lastScales = remember(scales) {
         ScaleCatalog.all.mapNotNull { def ->
@@ -219,7 +219,8 @@ fun HomeScreen(
                                         .maxByOrNull { it.takenAt ?: 0 }
                                         ?.let { viewModel.deleteMedicationLog(it.id) }
                                 },
-                                compact = true
+                                compact = true,
+                                showToast = false
                             )
                         }
                     }
@@ -395,10 +396,8 @@ private fun TodayCard(
     symptomNames: Map<String, String>,
     onOpen: () -> Unit
 ) {
-    val hasContent = checkIn != null && (
-        checkIn.mood != null || checkIn.anxiety != null || checkIn.sleepHours != null ||
-            checkIn.symptoms.isNotBlank() || checkIn.notes.isNotBlank()
-        )
+    // 只要这一天的记录里有任何一项内容就算「已记录」，不能只看情绪/睡眠这几项。
+    val hasContent = checkIn?.hasAnyContent() == true
     if (!hasContent) {
         SoftCard(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
