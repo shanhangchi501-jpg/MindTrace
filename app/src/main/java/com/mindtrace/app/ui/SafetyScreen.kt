@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,8 +81,8 @@ fun SafetyScreen(
     var environmentSteps by rememberSaveable { mutableStateOf("") }
     var professionalNote by rememberSaveable { mutableStateOf("") }
 
-    var showContactDialog by remember { mutableStateOf(false) }
-    var editingContact by remember { mutableStateOf<CrisisContactEntity?>(null) }
+    var showContactDialog by rememberSaveable { mutableStateOf(false) }
+    var editingContactId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingDeleteContact by remember { mutableStateOf<CrisisContactEntity?>(null) }
 
     LaunchedEffect(plan) {
@@ -211,7 +212,7 @@ fun SafetyScreen(
                             subtitle = "添加信任的人或专业人员"
                         )
                         TextButton(onClick = {
-                            editingContact = null
+                            editingContactId = null
                             showContactDialog = true
                         }) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -230,7 +231,7 @@ fun SafetyScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { editingContact = contact; showContactDialog = true }
+                                    .clickable { editingContactId = contact.id; showContactDialog = true }
                                     .padding(vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -334,14 +335,21 @@ fun SafetyScreen(
     }
 
     if (showContactDialog) {
-        ContactDialog(
-            existing = editingContact,
-            onDismiss = { showContactDialog = false },
-            onSave = { contact ->
-                viewModel.saveContact(contact)
-                showContactDialog = false
+        // 编辑中的联系人按 id 恢复；列表还没加载完时先不渲染，避免「编辑」变成「新增」。
+        val target = if (editingContactId == null) null else contacts.firstOrNull { it.id == editingContactId }
+        if (editingContactId == null || target != null) {
+            // key 让不同联系人的草稿互不串台。
+            key(editingContactId) {
+                ContactDialog(
+                    existing = target,
+                    onDismiss = { showContactDialog = false },
+                    onSave = { contact ->
+                        viewModel.saveContact(contact)
+                        showContactDialog = false
+                    }
+                )
             }
-        )
+        }
     }
 
     pendingDeleteContact?.let { contact ->
@@ -376,10 +384,11 @@ private fun ContactDialog(
     onDismiss: () -> Unit,
     onSave: (CrisisContactEntity) -> Unit
 ) {
-    var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
-    var relation by remember(existing) { mutableStateOf(existing?.relation ?: "") }
-    var phone by remember(existing) { mutableStateOf(existing?.phone ?: "") }
-    var kind by remember(existing) { mutableStateOf(existing?.kind ?: "trusted") }
+    // 弹窗里的输入也要能扛住旋转 / 进程回收：外层用 key(联系人 id) 区分不同联系人。
+    var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
+    var relation by rememberSaveable { mutableStateOf(existing?.relation ?: "") }
+    var phone by rememberSaveable { mutableStateOf(existing?.phone ?: "") }
+    var kind by rememberSaveable { mutableStateOf(existing?.kind ?: "trusted") }
 
     AlertDialog(
         onDismissRequest = onDismiss,

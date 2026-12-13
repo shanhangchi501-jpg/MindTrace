@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +68,7 @@ fun MedicationBackfillScreen(
     val today = DateUtils.todayIso()
 
     var doses by remember { mutableStateOf(emptyList<DoseSlot>()) }
-    var asNeededTime by remember { mutableStateOf(DateUtils.nowTimeLabel()) }
+    var asNeededTime by rememberSaveable { mutableStateOf(DateUtils.nowTimeLabel()) }
 
     // 第一次进入默认停在昨天；之后保留用户上次选择的日期。
     LaunchedEffect(Unit) {

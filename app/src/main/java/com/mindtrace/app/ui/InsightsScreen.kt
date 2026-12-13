@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,10 +112,11 @@ fun InsightsScreen(
             .sortedByDescending { it.value }
             .mapNotNull { (id, _) -> symptomNames[id]?.let { id to it } }
     }
-    var severitySymptomId by remember { mutableStateOf<String?>(null) }
+    var severitySymptomId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(severitySymptoms) {
-        if (severitySymptomId == null || severitySymptoms.none { it.first == severitySymptomId }) {
-            severitySymptomId = severitySymptoms.firstOrNull()?.first
+        // 数据还没加载时不要清掉恢复出来的选择；只有列表里确实没有它时才回退到第一项。
+        if (severitySymptoms.isNotEmpty() && severitySymptoms.none { it.first == severitySymptomId }) {
+            severitySymptomId = severitySymptoms.first().first
         }
     }
     val currentSeveritySymptom = severitySymptomId ?: severitySymptoms.firstOrNull()?.first
