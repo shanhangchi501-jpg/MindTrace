@@ -60,13 +60,14 @@ fun JournalEditScreen(
     val existing = remember(journal, journalId) { journal.firstOrNull { it.id == journalId } }
     val scope = rememberCoroutineScope()
 
-    var initialized by remember(journalId) { mutableStateOf(false) }
+    // 草稿用 rememberSaveable 保存，离开页面再回来、旋转屏幕或进程被回收都不会丢失。
+    var initialized by rememberSaveable(journalId) { mutableStateOf(false) }
     var date by rememberSaveable(journalId, initialDate) { mutableStateOf(initialDate) }
-    var title by remember(journalId) { mutableStateOf("") }
-    var content by remember(journalId) { mutableStateOf("") }
-    var mood by remember(journalId) { mutableStateOf<Int?>(null) }
-    var tags by remember(journalId) { mutableStateOf<Set<String>>(emptySet()) }
-    var customTags by remember(journalId) { mutableStateOf("") }
+    var title by rememberSaveable(journalId) { mutableStateOf("") }
+    var content by rememberSaveable(journalId) { mutableStateOf("") }
+    var mood by rememberSaveable(journalId) { mutableStateOf<Int?>(null) }
+    var tags by rememberSaveable(journalId) { mutableStateOf<Set<String>>(emptySet()) }
+    var customTags by rememberSaveable(journalId) { mutableStateOf("") }
     var showDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(existing) {

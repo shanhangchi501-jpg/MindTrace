@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,8 +49,8 @@ fun SymptomSettingsScreen(
     onBack: () -> Unit
 ) {
     val symptoms by viewModel.symptoms.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
-    var showAdd by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var showAdd by rememberSaveable { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SymptomEntity?>(null) }
 
     val filtered = remember(symptoms, query) {
@@ -133,7 +134,8 @@ fun SymptomSettingsScreen(
     }
 
     if (showAdd) {
-        var name by remember { mutableStateOf("") }
+        // 弹窗里的输入也要能扛住旋转 / 进程回收。
+        var name by rememberSaveable { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAdd = false },
             title = { Text("添加自定义症状") },

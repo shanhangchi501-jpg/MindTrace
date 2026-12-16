@@ -23,7 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,12 +47,13 @@ fun ProfileEditScreen(
     onBack: () -> Unit
 ) {
     val profile by viewModel.profile.collectAsStateWithLifecycle()
-    var initialized by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var birthYear by remember { mutableStateOf("") }
-    var gender by remember { mutableStateOf("") }
-    var conditions by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var note by remember { mutableStateOf("") }
+    // 草稿用 rememberSaveable 保存，离开页面再回来、旋转屏幕或进程被回收都不会丢失。
+    var initialized by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var birthYear by rememberSaveable { mutableStateOf("") }
+    var gender by rememberSaveable { mutableStateOf("") }
+    var conditions by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    var note by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(profile) {
         if (!initialized && profile != null) {
